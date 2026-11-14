@@ -27,54 +27,67 @@ return {
   keys = {
     -- Basic debugging keymaps, feel free to change to your liking!
     {
-      '<F5>',
+      '<leader>dc',
       function()
         require('dap').continue()
       end,
       desc = 'Debug: Start/Continue',
     },
     {
-      '<F1>',
-      function()
-        require('dap').step_into()
-      end,
-      desc = 'Debug: Step Into',
-    },
-    {
-      '<F2>',
-      function()
-        require('dap').step_over()
-      end,
-      desc = 'Debug: Step Over',
-    },
-    {
-      '<F3>',
+      '<leader>do',
       function()
         require('dap').step_out()
       end,
       desc = 'Debug: Step Out',
     },
     {
-      '<leader>b',
+      '<leader>di',
+      function()
+        require('dap').step_into()
+      end,
+      desc = 'Debug: Step Into',
+    },
+    {
+      '<leader>dj',
+      function()
+        require('dap').step_over()
+      end,
+      desc = 'Debug: Step Over',
+    },
+    {
+      '<leader>db',
       function()
         require('dap').toggle_breakpoint()
       end,
       desc = 'Debug: Toggle Breakpoint',
     },
     {
-      '<leader>B',
+      '<leader>dB',
       function()
         require('dap').set_breakpoint(vim.fn.input 'Breakpoint condition: ')
       end,
-      desc = 'Debug: Set Breakpoint',
+      desc = 'Debug: Set Conditional Breakpoint',
     },
-    -- Toggle to see last session result. Without this, you can't see session output in case of unhandled exception.
     {
-      '<F7>',
+      '<leader>du',
       function()
         require('dapui').toggle()
       end,
-      desc = 'Debug: See last session result.',
+      desc = 'Debug: Toggle UI / See Last Session',
+    },
+    {
+      '<leader>dr',
+      function()
+        require('dap').run_last()
+      end,
+      desc = 'Debug: Run Last',
+    },
+    {
+      '<leader>dq',
+      function()
+        require('dap').terminate()
+      end,
+      desc = 'Debug: Terminate Session',
     },
   },
   config = function()
@@ -95,7 +108,85 @@ return {
       ensure_installed = {
         -- Update this to ensure that you have the debuggers for the langs you want
         'delve',
+        'codelldb',
+        'js-debug-adapter',
       },
+    }
+
+    -- Codelldb adapter (Rust + C/C++), installed via mason
+    local mason_bin = vim.fn.stdpath 'data' .. '/mason/bin'
+    dap.adapters.codelldb = {
+      type = 'server',
+      port = '${port}',
+      executable = {
+        command = mason_bin .. '/codelldb',
+        args = { '--port', '${port}' },
+        detached = vim.fn.has 'win32' == 0,
+      },
+    }
+
+    -- Rust debugging via codelldb
+    dap.configurations.rust = {
+      {
+        name = 'Launch (codelldb)',
+        type = 'codelldb',
+        request = 'launch',
+        program = function()
+          local name = vim.fn.fnamemodify(vim.fn.getcwd(), ':t')
+          return vim.fn.input('Path to executable: ', vim.fn.getcwd() .. '/target/debug/' .. name)
+        end,
+        cwd = '${workspaceFolder}',
+        stopOnEntry = false,
+      },
+    }
+
+    -- C/C++ debugging via codelldb
+    dap.configurations.c = {
+      {
+        name = 'Launch (codelldb)',
+        type = 'codelldb',
+        request = 'launch',
+        program = function()
+          return vim.fn.input 'Path to executable: '
+        end,
+        cwd = '${workspaceFolder}',
+        stopOnEntry = false,
+      },
+    }
+    dap.configurations.cpp = dap.configurations.c
+
+    -- Node JS/TS debugging via js-debug (mason's js-debug-adapter)
+    local function js_program()
+      -- tsx/ts: run through tsx; plain js runs with node directly
+      local default = vim.fn.expand '%:t'
+      return vim.fn.input('Program (file to run): ', default)
+    end
+    dap.adapters['js-debug'] = {
+      type = 'server',
+      host = 'localhost',
+      port = '${port}',
+      executable = {
+        command = mason_bin .. '/js-debug-adapter',
+        args = { '${port}' },
+      },
+    }
+    local function js_config(name, typ)
+      return {
+        name = name,
+        type = typ,
+        request = 'launch',
+        program = js_program,
+        cwd = '${workspaceFolder}',
+        console = 'integratedTerminal',
+        skipFiles = { '<node_internals>/**' },
+      }
+    end
+    dap.configurations.javascript = {
+      js_config('Launch File (node)', 'node'),
+      js_config('Attach to Port 9229 (chrome)', 'chrome'),
+    }
+    dap.configurations.typescript = {
+      js_config('Launch File (tsx)', 'node'),
     }
 
     -- Dap UI setup

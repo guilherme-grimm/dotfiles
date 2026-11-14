@@ -186,6 +186,26 @@ tooltip label {
 	border-left: 3px solid @maroon;
 }
 
+#bluetooth {
+	background: @background-primary;
+	color: @blue;
+	border-left: 3px solid @blue;
+	border-radius: 10px 0 0 10px;
+	margin: 5px 0;
+	padding: 6px 10px;
+}
+
+#bluetooth.connected {
+	color: @teal;
+	border-left-color: @teal;
+}
+
+#bluetooth.disabled,
+#bluetooth.off {
+	color: @subtext0;
+	border-left-color: @subtext0;
+}
+
 /* -----------------------------------------------------------------------------
 * Audio and Backlight
 * -------------------------------------------------------------------------- */
@@ -302,6 +322,15 @@ tooltip label {
 	border-left: 3px solid @success;
 }
 
+#custom-power {
+	background: @background-primary;
+	color: @red;
+	border-left: 3px solid @red;
+	margin: 5px 2px;
+	padding: 6px 10px;
+	border-radius: 10px;
+}
+
 #custom-notification {
 	background: @background-primary;
 	color: @lavender;
@@ -385,6 +414,21 @@ tooltip label {
 	border-left: 3px solid @background-primary;
 }
 
+#custom-dim {
+	background: @background-primary;
+	color: @blue;
+	border-left: 3px solid @blue;
+	margin: 5px 2px;
+	padding: 6px 10px;
+	border-radius: 10px;
+}
+
+#custom-dim.on {
+	background: @blue;
+	color: @base;
+	border-left: 3px solid @background-primary;
+}
+
 /* -----------------------------------------------------------------------------
 * Hover effects
 * -------------------------------------------------------------------------- */
@@ -401,10 +445,12 @@ tooltip label {
 #custom-notification:hover,
 #custom-updates:hover,
 #custom-vpn:hover,
+#custom-power:hover,
 #language:hover,
 #custom-cava:hover {
 	opacity: 0.8;
 }
-#custom-sunset:hover {
+#custom-sunset:hover,
+#custom-dim:hover {
 	opacity: 0.8;
 }

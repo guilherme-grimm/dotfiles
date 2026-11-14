@@ -287,6 +287,7 @@ require('lazy').setup({
         { '<leader>t', group = '[T]oggle' },
         { '<leader>f', group = '[F]ind (fff)' },
         { '<leader>g', group = '[G]it' },
+        { '<leader>d', group = '[D]ebug' },
         { '<leader>x', group = 'Trouble' },
         { '<leader>c', group = '[C]ode' },
         { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } },
@@ -418,6 +419,16 @@ require('lazy').setup({
   {
     -- Main LSP Configuration
     'neovim/nvim-lspconfig',
+    -- Neovim's runtime has no rule for docker-compose files, and
+    -- docker_compose_language_service only attaches to `yaml.docker-compose`.
+    init = function()
+      vim.filetype.add {
+        pattern = {
+          ['compose%.ya?ml'] = 'yaml.docker-compose',
+          ['docker%-compose%.ya?ml'] = 'yaml.docker-compose',
+        },
+      }
+    end,
     dependencies = {
       -- Automatically install LSPs and related tools to stdpath for Neovim
       -- Mason must be loaded before its dependents so we need to set it up here.
@@ -638,6 +649,9 @@ require('lazy').setup({
       --  - settings (table): Override the default settings passed when initializing the server.
       --        For example, to see the options for `lua_ls`, you could go to: https://luals.github.io/wiki/settings/
       local servers = {
+        dockerls = {},
+        docker_compose_language_service = {},
+        sqls = {},
         gopls = {},
         vtsls = {},
         eslint = {},
@@ -679,19 +693,19 @@ require('lazy').setup({
       })
       require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
+      -- Apply the per-server settings above with Neovim's native LSP config (0.11+).
+      -- They merge over nvim-lspconfig's defaults for each server.
+      for server_name, server in pairs(servers) do
+        server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
+        vim.lsp.config(server_name, server)
+      end
+
+      -- mason-lspconfig v2 enables every server installed with Mason (`vim.lsp.enable`).
       require('mason-lspconfig').setup {
         ensure_installed = {}, -- explicitly set to an empty table (Kickstart populates installs via mason-tool-installer)
         automatic_installation = false,
-        handlers = {
-          function(server_name)
-            local server = servers[server_name] or {}
-            -- This handles overriding only values explicitly passed
-            -- by the server configuration above. Useful when disabling
-            -- certain features of an LSP (for example, turning off formatting for ts_ls)
-            server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
-            require('lspconfig')[server_name].setup(server)
-          end,
-        },
+        -- vtsls is the TypeScript server; ts_ls and tsgo would attach next to it (tsgo is deprecated in nvim-lspconfig)
+        automatic_enable = { exclude = { 'ts_ls', 'tsgo' } },
       }
     end,
   },

@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
 
 // Built-in mutating tools gated per mode. Custom/extension tools are preserved in
 // every mode (see applyTools); only these built-ins get toggled.
@@ -33,8 +34,10 @@ const DESTRUCTIVE_BASH = [
 	/\bchmod\b/i,
 	/\bchown\b/i,
 	/\btee\b/i,
-	/(^|[^<])>(?!>)/,
-	/>>/,
+	// stdout redirection, except pointing at /dev/null (discards output, writes no file)
+	/(^|[^<])>(?!(>|\s*\/dev\/null\b))/,
+	// append redirection, except /dev/null
+	/>>(?!(\s*\/dev\/null\b))/,
 	/\bnpm\s+(install|uninstall|update|ci|link|publish)/i,
 	/\byarn\s+(add|remove|install|publish)/i,
 	/\bpnpm\s+(add|remove|install|publish)/i,
@@ -45,6 +48,16 @@ const DESTRUCTIVE_BASH = [
 	/\bkill\b/i,
 	/\bpkill\b/i,
 	/\bkillall\b/i,
+];
+
+// Conversation-mode approval gate: mutation-ish commands beyond DESTRUCTIVE_BASH
+// (service restarts, in-place edits, raw output redirections, bulk writes).
+const CONVERSATION_MUTATION_BASH = [
+	/\b(systemctl|service)\s+(start|restart|stop|try-restart|reload|kill)\b/i,
+	/\bsed\b.*\b-i\b/i,
+	/\bdd\b\s/i,
+	/\btruncate\s/i,
+	/\bcurl\b[^|;&<>]*\s(-o|--output)/i,
 ];
 
 function isAssistantMessage(m: AgentMessage): m is AssistantMessage {
@@ -162,7 +175,11 @@ function conversationInstructions(): string {
 	return `[CONVERSATION MODE ACTIVE]
 Interact naturally with the user.
 Do not enforce task-only execution, plan structure, teaching behavior, or task completion markers.
-Use normal judgment about tools and edits based on the user's request.`;
+Use normal judgment about tools and edits based on the user's request.
+
+Changes are hard-gated in conversation mode: file edits, file writes, and destructive/service commands are blocked by the harness until an explicit change approval is granted.
+To apply a change: first write the full explanation in your reply so the user can read it (what it does, why, affected files/commands), then call request_change_approval with a short title and the same explanation, and wait for the dialog decision. Approval covers the stated number of mutating tool calls and is never implied. If a mutation is blocked, the approval is missing or exhausted - request it again rather than retrying blindly. The user can also grant manually with /approve <count> when no dialog is shown (non-TUI sessions).
+Read-only diagnosis (reads, log inspection, searches, queries) does not need approval. Once a change is applied, say so plainly up front.`;
 }
 
 function teacherInstructions(): string {
@@ -251,11 +268,27 @@ class SmartTabModeEditor extends CustomEditor {
 }
 
 export default function taskModesExtension(pi: ExtensionAPI): void {
+	// Pi keeps the four workflow modes; Euler's ADE is already modal and owns its own gates.
+	if (process.env.EULER_ADE === "1") return;
 	let mode: Mode = "conversation";
 	let tasks: Task[] = [];
 	let activeTaskId = 1;
 	let lastStyleGuideOk = false;
 	let lastLanguages: string[] = [];
+
+	// --- Conversation-mode approval gate state ---
+	type Proposal = { title: string; explanation: string; mutations: number };
+	let approvalCredit: { remaining: number; proposal: Proposal } | null = null;
+	let lastProposal: Proposal | null = null;
+
+	function isConversationMutation(toolName: string, input: unknown): boolean {
+		if (MUTATING_TOOLS.has(toolName)) return true;
+		if (toolName === "bash") {
+			const command = String((input as { command?: unknown } | undefined)?.command ?? "");
+			return isDestructiveBash(command) || CONVERSATION_MUTATION_BASH.some((pattern) => pattern.test(command));
+		}
+		return false;
+	}
 
 	function currentTask(): Task | undefined {
 		return tasks.find((task) => task.id === activeTaskId && !task.completed) ?? tasks.find((task) => !task.completed);
@@ -356,6 +389,76 @@ export default function taskModesExtension(pi: ExtensionAPI): void {
 		setMode(MODE_ORDER[(index + 1) % MODE_ORDER.length]!, ctx);
 	}
 
+    // Conversation-mode approval gate: the agent proposes, the user reads the
+	// full explanation in the dialog (and in chat), and approves or denies.
+	// Approval is one-shot per mutating tool call, up to `mutations` calls.
+	pi.registerTool({
+		name: "request_change_approval",
+		label: "Request Change Approval",
+		description:
+			'Conversation mode: request explicit user approval for a change before applying it. '
+			+ 'First present the explanation in your reply so the user can read it, then call this with a short title and the same explanation. '
+			+ 'The user sees the explanation in a dialog and approves or denies. Approval covers the next N mutating tool calls (default 1).',
+		promptSnippet: "Request user approval for a proposed change (conversation mode gate)",
+		promptGuidelines: [
+			"Use request_change_approval in conversation mode before any mutation: explain the change in your reply text first, then request approval and wait for the dialog result before retrying the change.",
+		],
+		parameters: Type.Object({
+			title: Type.String({ description: "Short name of the proposed change" }),
+			explanation: Type.String({ description: "Full explanation shown to the user: what the change does and why, affected files/commands" }),
+			mutations: Type.Optional(Type.Number({ description: "How many mutating tool calls this approval covers (default 1)" })),
+		}),
+		executionMode: "sequential",
+		execute: async (_toolCallId, params, _signal, _onUpdate, ctx) => {
+			const proposal: Proposal = {
+				title: params.title,
+				explanation: params.explanation,
+				mutations: params.mutations !== undefined && params.mutations >= 1 ? Math.floor(params.mutations) : 1,
+			};
+			lastProposal = proposal;
+
+			if (!ctx.hasUI) {
+				return {
+					content: [{ type: "text", text: `Proposal recorded, but no dialog UI is available in this session. Ask the user to grant it by typing: /approve ${proposal.mutations}` }],
+					details: { approved: null, proposal },
+				};
+			}
+
+			const header = `${proposal.title}\n\n${proposal.explanation}\n\nThis covers the next ${proposal.mutations} mutating tool call(s).`;
+			const choice = await ctx.ui.select(header, ["Approve", "Deny"]);
+
+			if (choice === "Approve") {
+				approvalCredit = { remaining: proposal.mutations, proposal };
+				return {
+					content: [{ type: "text", text: `APPROVED: user approved "${proposal.title}". Proceed with the exact change you proposed (up to ${proposal.mutations} mutating tool call(s)).` }],
+					details: { approved: true, mutations: proposal.mutations },
+				};
+			}
+
+			return {
+				content: [{ type: "text", text: `DENIED: user declined "${proposal.title}". Do not apply the change; ask how they'd like to proceed.` }],
+				details: { approved: false },
+			};
+		},
+	});
+
+	pi.registerCommand("approve", {
+		description: "Conversation mode: grant the last proposed change approval (/approve [count], /approve off)",
+		handler: async (args, ctx) => {
+			const arg = args.trim();
+			if (arg.toLowerCase() === "off") {
+				approvalCredit = null;
+				ctx.ui.notify("Approval credit cleared.", "info");
+				return;
+			}
+			const n = Number(arg);
+			const mutations = Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+			const proposal: Proposal = lastProposal ?? { title: "manual approval", explanation: "Granted via /approve", mutations };
+			approvalCredit = { remaining: mutations, proposal };
+			ctx.ui.notify(`Approved: the next ${mutations} mutating tool call(s) will be allowed.`, "info");
+		},
+	});
+
 	pi.registerCommand("mode", {
 		description: "Set task mode: conversation, build, plan, or teacher",
 		handler: async (args, ctx) => {
@@ -448,6 +551,23 @@ export default function taskModesExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("tool_call", async (event) => {
+		// Conversation-mode approval gate: mutations require a granted approval credit.
+		if (mode === "conversation" && isConversationMutation(event.toolName, event.input)) {
+			if (approvalCredit && approvalCredit.remaining > 0) {
+				approvalCredit.remaining--;
+				if (approvalCredit.remaining === 0) approvalCredit = null;
+				return undefined;
+			}
+			return {
+				block: true,
+				reason:
+					"Conversation approval gate: this mutating tool call is blocked. "
+					+ "Write the full explanation in your reply (what the change does and why, affected files/commands), "
+					+ "then call request_change_approval with a short title and the same explanation. "
+					+ "After the user approves the dialog, retry the exact same call.",
+			};
+		}
+
 		if (mode === "plan" && (MUTATING_TOOLS.has(event.toolName) || (event.toolName === "bash" && isDestructiveBash(String(event.input.command ?? ""))))) {
 			return { block: true, reason: "Plan mode is read-only. Switch to build mode when the plan is ready." };
 		}

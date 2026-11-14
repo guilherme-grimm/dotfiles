@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Themed night-light intensity popup for the waybar `custom/sunset` module.
+"""Themed intensity popup for the waybar `custom/sunset` (night light) and
+`custom/dim` (screen dimmer) modules.
 
-Pops a small, layer-shell window anchored below the bar on the right edge of
-the active monitor.  Kanagawa-themed to match the `#custom-sunset` waybar CSS.
-The user drags a slider to set filter strength (0-100); the value is persisted
-and the shader is re-applied live (only while the night-light is already on).
-The popup auto-dismisses after 1.5s of pointer/idle inactivity and fades
-in/out.
+Usage: sunset-slider.py night|dim ["x,y"]
 
-State files come from sunset.sh's cache dir, so the two stay in sync:
-    $XDG_CACHE_HOME/waybar-sunset/{intensity,night-light.glsl}
+Pops a small, layer-shell window anchored below the bar under the clicked
+module icon.  Kanagawa-themed to match the `#custom-sunset` waybar CSS. The
+user drags a slider to set intensity (0-100); the value is persisted and the
+shader is re-applied live (only while that effect is on) via `sunset.sh apply`,
+so shader baking lives in sunset.sh only.
+
+State files come from sunset.sh's cache dir, so they stay in sync:
+    $XDG_CACHE_HOME/waybar-sunset/{intensity,dim-intensity,night-on,dim-on}
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+MODES = {"night", "dim"}
+
 import gi
 
 gi.require_version("Gdk", "3.0")
@@ -32,10 +36,9 @@ from gi.repository import GLib, Gdk, Gtk, GtkLayerShell  # noqa: E402
 # ---------------------------------------------------------------------------
 # Config — mirrors ~/dotfiles/waybar/themes/kanagawa.css + #custom-sunset style
 # ---------------------------------------------------------------------------
-SHADER_SRC = "/usr/share/hyprshade/shaders/blue-light-filter.glsl"
-STRENGTH_LINE = "const float temperatureStrength = 1.0;"
 EMPTY = "[[EMPTY]]"
-DEFAULT_INTENSITY = 50
+DEFAULT_NIGHT = 50
+DEFAULT_DIM = 30
 IDLE_MS = 1000          # auto-dismiss after 1s of no interaction
 FADE_STEPS = 8         # opacity animation ticks (in + out)
 FADE_TICK_MS = 16      # ~60fps
@@ -50,9 +53,32 @@ C_ACCENT = "#ffa066"    # peach        — slider fill, accent (matches #custom-
 C_BORDER = "#565575"   # overlay0     — popup border
 
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "waybar-sunset"
-INTENSITY_FILE = CACHE_DIR / "intensity"
-GEN_SHADER = CACHE_DIR / "night-light.glsl"
 LOCK_FILE = CACHE_DIR / "slider.lock"   # PID guard shared with sunset.sh
+SUNSET_SH = Path(__file__).resolve().parent / "sunset.sh"
+
+# Per-mode config: which waybar script subcommands drive which effect.
+MODE_CFG = {
+    "night": {
+        "intensity_file": CACHE_DIR / "intensity",
+        "default": DEFAULT_NIGHT,
+        "title": "Night light",
+        "icon": "󰖔",
+        "accent": "#ffa066",  # Kanagawa peach — matches #custom-sunset.on
+    },
+    "dim": {
+        "intensity_file": CACHE_DIR / "dim-intensity",
+        "default": DEFAULT_DIM,
+        "title": "Screen dim",
+        "icon": "󰃟",
+        "accent": "#7e9cd8",  # Kanagawa crystalBlue — matches #custom-dim.on
+    },
+}
+MODE: str = "night"
+
+
+def cfg() -> dict:
+    return MODE_CFG[MODE]
+
 
 # ---------------------------------------------------------------------------
 # State helpers (shared format with sunset.sh)
@@ -65,14 +91,14 @@ def clamp(v: int) -> int:
 
 def read_intensity() -> int:
     try:
-        return clamp(int(INTENSITY_FILE.read_text().strip()))
+        return clamp(int(cfg()["intensity_file"].read_text().strip()))
     except (FileNotFoundError, ValueError):
-        return DEFAULT_INTENSITY
+        return cfg()["default"]
 
 
 def write_intensity(v: int) -> None:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    INTENSITY_FILE.write_text(str(clamp(v)))
+    cfg()["intensity_file"].write_text(str(clamp(v)))
 
 
 def _lua_escape_str(s: str) -> str:
@@ -104,23 +130,13 @@ def current_shader() -> str | None:
         return None
 
 
-def is_on() -> bool:
-    return current_shader() is not None
-
-
 def apply_live() -> None:
-    """Re-bake the generated shader at the current intensity and (re)apply it
-    only if the night-light is currently on."""
-    if not is_on():
-        return
-    strength = f"{read_intensity() / 100:.2f}"
-    if not Path(SHADER_SRC).exists():
-        return
-    body = Path(SHADER_SRC).read_text()
-    body = body.replace(STRENGTH_LINE, f"const float temperatureStrength = {strength};")
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    GEN_SHADER.write_text(body)
-    set_shader(str(GEN_SHADER))
+    """Re-render + re-apply the composed shader via sunset.sh. It applies only
+    if that effect is currently on, so this is safe to call on every drag."""
+    subprocess.run(
+        [str(SUNSET_SH), "apply"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +154,7 @@ class SunsetPopup(Gtk.Window):
     def __init__(self, ctx: Cursor | None = None) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.ctx = ctx or Cursor()
-        self.set_title("Night light intensity")
+        self.set_title(f"{cfg()['title']} intensity")
         self.set_decorated(False)
         self.set_resizable(False)
         # Enable per-pixel alpha so the rgba() background from CSS actually
@@ -297,6 +313,8 @@ class SunsetPopup(Gtk.Window):
             color: {C_ACCENT};
         }}
         """
+        accent = cfg()["accent"]
+        css = css.replace(C_ACCENT, accent)
         prov = Gtk.CssProvider()
         prov.load_from_data(css.encode())
         Gtk.StyleContext.add_provider_for_screen(
@@ -314,7 +332,7 @@ class SunsetPopup(Gtk.Window):
 
         # Header: icon + label + live value
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        icon = Gtk.Label(label="󰖔")
+        icon = Gtk.Label(label=cfg()["icon"])
         icon.get_style_context().add_class("label")
         icon.set_opacity(0.95)
         self.value_lbl = Gtk.Label(label=f"{read_intensity()}%")
@@ -322,7 +340,7 @@ class SunsetPopup(Gtk.Window):
         self.value_lbl.get_style_context().add_class("value")
         self.value_lbl.set_xalign(1.0)
 
-        title = Gtk.Label(label="Night light")
+        title = Gtk.Label(label=cfg()["title"])
         title.get_style_context().add_class("label")
         title.set_xalign(0.0)
 
@@ -432,14 +450,15 @@ def main() -> int:
     if not shutil.which("hyprctl"):
         print("hyprctl not found", file=sys.stderr)
         return 1
-    if not Path(SHADER_SRC).exists():
-        print(f"shader not found: {SHADER_SRC}", file=sys.stderr)
-        return 1
-    # Optional arg: "x, y" from `hyprctl cursorpos`, to anchor the popup
-    # beneath the icon where the right-click happened.
+    # Arg 1: mode (night|dim). Arg 2 (optional): "x, y" from
+    # `hyprctl cursorpos`, to anchor the popup beneath the icon where the
+    # right-click happened.
+    global MODE
+    if len(sys.argv) > 1 and sys.argv[1].strip() in MODES:
+        MODE = sys.argv[1].strip()
     ctx = Cursor()
-    if len(sys.argv) > 1:
-        s = sys.argv[1].strip()
+    if len(sys.argv) > 2:
+        s = sys.argv[2].strip()
         if "," in s:
             try:
                 xs, ys = s.split(",", 1)

@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.0.0",
+  "lastChangelogVersion": "1.5.0",
   "defaultTools": [
     "+codemode"
   ],
@@ -9,7 +9,8 @@
   "packages": [
     "npm:pi-opencode-bridge",
     "npm:pi-web-access",
-    "npm:pi-hermes-memory"
+    "npm:pi-hermes-memory",
+    "npm:@getpipher/vision"
   ],
   "theme": "dark",
   "enabledModels": [
@@ -85,5 +86,8 @@
     "anthropic/claude-sonnet-5-5",
     "anthropic/claude-opus-4-5-20251101",
     "anthropic/claude-sonnet-4-5-20250929"
-  ]
+  ],
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.39.0"
+  }
 }

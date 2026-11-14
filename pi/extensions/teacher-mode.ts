@@ -126,6 +126,8 @@ Current mode: BUILD.
 }
 
 export default function teacherModeExtension(pi: ExtensionAPI): void {
+	// Pi keeps teacher mode; Euler's ADE does not surface it.
+	if (process.env.EULER_ADE === "1") return;
 	let mode: TeacherMode = "off";
 	let previousTools: string[] | undefined;
 

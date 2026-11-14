@@ -128,6 +128,27 @@
     "on-scroll-down": "pamixer -ud 2"
   },
 
+  // Bluetooth — icon-only when idle; device alias once something connects.
+  // Battery % shows only if the device exposes the GATT Battery Service
+  // (fine on BlueZ 5.87, no experimental flag needed).
+  "bluetooth": {
+    "format-on": " 󰂯",
+    "format-off": " 󰂲",
+    "format-disabled": " 󰂲",
+    "format-no-controller": "",
+    "format-connected": " 󰂯 {device_alias}",
+    "format-connected-battery": " 󰂯 {device_alias} {device_battery_percentage}%",
+    // Displayed device; rewritten by scripts/bt_select.sh (right-click menu).
+    // Empty list = fall back to the last connected device.
+    "format-device-preference": ["MX Master 3S"],
+    "tooltip-format": "{controller_alias}\t{controller_address}\n\n{num_connections} connected",
+    "tooltip-format-connected": "{controller_alias}\t{controller_address}\n\n{num_connections} connected\n\n{device_enumerate}",
+    "tooltip-format-enumerate-connected": "{device_alias}\t{device_address}",
+    "tooltip-format-enumerate-connected-battery": "{device_alias}\t{device_address}\t{device_battery_percentage}%",
+    "on-click": "blueman-manager",
+    "on-click-right": "~/.config/waybar/scripts/bt_select.sh"
+  },
+
   // Network
   "network": {
     "format": "{ifname}",
@@ -211,7 +232,8 @@
   // (so a stray click won't kill your session).
   // Swap on-click to "systemctl poweroff" for zero-confirm.
   "custom/power": {
-    "format": "□",
+    "exec": "echo '󰐥'",   // custom modules need exec output; format alone renders nothing
+    "format": "󰐥",
     "tooltip": "Shut down",
     "on-click": "zenity --question --text='Shut down now?' --title='Power' && systemctl poweroff",
     "on-click-right": "systemctl reboot"
@@ -224,7 +246,20 @@
     "return-type": "json",
     "exec": "~/.config/waybar/scripts/sunset.sh",
     "on-click": "~/.config/waybar/scripts/sunset.sh toggle",
-    "on-click-right": "~/.config/waybar/scripts/sunset.sh slider",
+    "on-click-right": "~/.config/waybar/scripts/sunset.sh slider night",
+    "format": "{text}",
+    "tooltip": true
+  },
+
+  // Screen dimmer (brightness multiplier composed into the same shader as the
+  // night light — Hyprland only allows one screen_shader). Left-click toggles,
+  // right-click opens the dim intensity slider.
+  "custom/dim": {
+    "interval": 2,
+    "return-type": "json",
+    "exec": "~/.config/waybar/scripts/sunset.sh status dim",
+    "on-click": "~/.config/waybar/scripts/sunset.sh dim-toggle",
+    "on-click-right": "~/.config/waybar/scripts/sunset.sh slider dim",
     "format": "{text}",
     "tooltip": true
   }

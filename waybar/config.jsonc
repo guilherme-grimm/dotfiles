@@ -20,6 +20,7 @@
     "clock"
   ],
   "modules-right": [
+    "bluetooth",
     "pulseaudio",
     "network",
     "custom/vpn",
@@ -58,6 +59,8 @@
       "hyprland/language",
       "keyboard-state",
       "custom/sunset",
+      "custom/dim",
+      "bluetooth",
       "pulseaudio",
       "network",
       "custom/vpn",
@@ -93,6 +96,7 @@
       "temperature",
       "battery",
       "backlight",
+      "bluetooth",
       "pulseaudio",
       "network",
       "tray",

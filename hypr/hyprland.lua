@@ -95,7 +95,7 @@ hl.env("HYPRCURSOR_SIZE", "24")
 -- env = LIBVA_DRIVER_NAME,nvidia
 -- env = NVD_BACKEND,direct
 hl.env("AQ_FORCE_LINEAR_BLIT", "0")
-
+hl.env("GTK_IM_MODULE", "simple")
 ----------------------------------------------------------------------------------
 -- PERMISSIONS
 ----------------------------------------------------------------------------------
@@ -236,6 +236,18 @@ hl.config({
 	},
 })
 
+-- https://wiki.hypr.land/Configuring/Variables/#render
+-- GS27QA advertises HDR in EDID, but over DisplayLink/evdi it can't modeset to 10-bit;
+-- 0.57 offers HDR capability to fullscreen surfaces, browsers send HDR metadata for
+-- SDR content -> "wide color gamut ... not in 10-bit mode" OSD + broken colors on the
+-- GS27QA, only un-wedged by restarting displaylink.service.
+-- https://github.com/hyprwm/Hyprland/issues/11743 + discussions/16756
+hl.config({
+	render = {
+		cm_auto_hdr = 0,
+	},
+})
+
 -- https://wiki.hypr.land/Configuring/Variables/#misc
 hl.config({
 	misc = {
@@ -320,7 +332,7 @@ hl.bind(mainMod .. " + P", hl.dsp.window.pseudo()) -- dwindle
 hl.bind(mainMod .. " + G", hl.dsp.layout("togglesplit")) -- dwindle only
 hl.bind(mainMod .. " + CTRL + L", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"))
 -- browser and easy to use ones
-hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("zen-browser"))
+hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("helium-browser"))
 -- Fullscreen and similars
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen({ mode = "maximized" })) -- old `fullscreen, 1`
 hl.bind(mainMod .. " + SHIFT + F", hl.dsp.window.fullscreen({ mode = "fullscreen" })) -- old `fullscreen, 0`
@@ -436,4 +448,3 @@ hl.window_rule({
 --     match = { class = "kitty" },
 --     opacity = "1.00 0.9",
 -- })
-
