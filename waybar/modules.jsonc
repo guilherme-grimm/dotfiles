@@ -140,7 +140,7 @@
     "format-connected-battery": " 󰂯 {device_alias} {device_battery_percentage}%",
     // Displayed device; rewritten by scripts/bt_select.sh (right-click menu).
     // Empty list = fall back to the last connected device.
-    "format-device-preference": ["MX Master 3S"],
+    "format-device-preference": ["QCY MeloBuds Pro"],
     "tooltip-format": "{controller_alias}\t{controller_address}\n\n{num_connections} connected",
     "tooltip-format-connected": "{controller_alias}\t{controller_address}\n\n{num_connections} connected\n\n{device_enumerate}",
     "tooltip-format-enumerate-connected": "{device_alias}\t{device_address}",
