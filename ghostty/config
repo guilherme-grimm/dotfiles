@@ -1,0 +1,18 @@
+# Pane navigation (tmux-vim-navigator style)
+keybind = ctrl+shift+h=goto_split:left
+keybind = ctrl+shift+j=goto_split:down
+keybind = ctrl+shift+k=goto_split:up
+keybind = ctrl+shift+l=goto_split:right
+
+# Maximize/restore current split
+keybind = ctrl+shift+z=toggle_split_zoom
+
+# Close current pane (tmux leader+x style)
+keybind = ctrl+shift+w=close_surface
+
+# Reload config
+keybind = ctrl+shift+r=reload_config
+
+# Scrolling — half page per keypress
+keybind = ctrl+shift+u=scroll_page_fractional:-0.5
+keybind = ctrl+shift+d=scroll_page_fractional:0.5

@@ -81,6 +81,9 @@ link "$DOTFILES/waybar" "$HOME/.config/waybar"
 printf '\n[nvim]\n'
 link "$DOTFILES/nvim" "$HOME/.config/nvim"
 
+printf '\n[ghostty]\n'
+link "$DOTFILES/ghostty" "$HOME/.config/ghostty"
+
 printf '\n[pi: config]\n'
 link "$DOTFILES/pi/AGENTS.md"        "$HOME/.pi/agent/AGENTS.md"
 link "$DOTFILES/pi/settings.json"   "$HOME/.pi/agent/settings.json"
