@@ -35,9 +35,10 @@ const DESTRUCTIVE_BASH = [
 	/\bchown\b/i,
 	/\btee\b/i,
 	// stdout redirection, except pointing at /dev/null (discards output, writes no file)
-	/(^|[^<])>(?!(>|\s*\/dev\/null\b))/,
-	// append redirection, except /dev/null
-	/>>(?!(\s*\/dev\/null\b))/,
+	// or fd duplication like 2>&1 (duplicates a stream, writes no file)
+	/(^|[^<])>(?!(>|\s*\/dev\/null\b|\s*&\d))/,
+	// append redirection, except /dev/null or fd duplication
+	/>>(?!(\s*\/dev\/null\b|\s*&\d))/,
 	/\bnpm\s+(install|uninstall|update|ci|link|publish)/i,
 	/\byarn\s+(add|remove|install|publish)/i,
 	/\bpnpm\s+(add|remove|install|publish)/i,
